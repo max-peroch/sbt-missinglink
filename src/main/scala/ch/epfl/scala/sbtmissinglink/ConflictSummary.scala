@@ -105,6 +105,21 @@ private[sbtmissinglink] object ConflictSummary {
   private def callSite(c: EngineConflict): String =
     prettyMethod(c.fromMethodName, c.fromMethodDescriptor) + (if (c.fromLineNumber != 0) ":" + c.fromLineNumber else "")
 
+  /** The conflicts RTA left latent that class hierarchy analysis reaches, by where they are referenced: they do not fail the build, and a class built some
+    * way the walk cannot see would bring them back.
+    */
+  def demotedLines(demoted: List[EngineConflict]): List[String] =
+    if (demoted.isEmpty) Nil
+    else {
+      val pronoun = if (demoted.size == 1) "it" else "them"
+      val header =
+        s"${demoted.size} ${noun(demoted.size)} left latent by MethodRta that class hierarchy analysis reaches (nothing the walk can see builds the class that would reach $pronoun):"
+      val sites = demoted.map(c => "  " + c.describe).distinct.sorted
+      List(header) ++ sites.take(DemotedShown) ++ (if (sites.size > DemotedShown) List("  ...") else Nil)
+    }
+
+  private val DemotedShown = 10
+
   private val verbosePointer =
     "Re-run with 'missinglinkVerbose := true' to see the full per-class breakdown " +
       "(which class references each missing symbol, and from which methods)."

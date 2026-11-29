@@ -90,11 +90,13 @@ object MissingLinkPlugin extends AutoPlugin {
     object MissinglinkPrecision {
       case object Class extends MissinglinkPrecision("Class")
       case object Method extends MissinglinkPrecision("Method")
+      case object MethodRta extends MissinglinkPrecision("METHOD_RTA")
     }
 
     val missinglinkPrecision: SettingKey[MissinglinkPrecision] =
       settingKey[MissinglinkPrecision](
-        "Method (the default) works out which conflicts the project can reach; Class reports every conflict, as missinglink-core does " +
+        "Method (the default) works out which conflicts the project can reach; MethodRta does too, but only follows classes that something builds, and says what that left out; " +
+          "Class reports every conflict, as missinglink-core does " +
           "(the default when missinglinkScanDependencies is true)."
       )
 
@@ -215,6 +217,8 @@ object MissingLinkPlugin extends AutoPlugin {
     val layout = if (settings.precision == MissinglinkPrecision.Class) ConflictSummary.Layout.Classic else ConflictSummary.Layout.Labelled
     val considered = if (layout == ConflictSummary.Layout.Classic) result.conflicts.filter(_.reportedByMissinglink) else result.conflicts
     val shown = considered.filter(fails(_, settings.scanDependencies))
+    // What RTA left latent that class hierarchy analysis reaches: not a failure, but not to be missed.
+    if (settings.verbose) ConflictSummary.demotedLines(considered.filter(_.demotedByRta)).foreach(line => log.warn(line))
     if (shown.nonEmpty) reportFailing(shown, result, settings, layout, modules, evictionData, log)
     else {
       log.info("No conflicts found")

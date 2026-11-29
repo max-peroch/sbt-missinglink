@@ -38,10 +38,11 @@ You can test another configuration, such as `Test` or `Runtime`, with:
 
 ### Precision
 
-`missinglinkPrecision` is `Method` (the default) or `Class`:
+`missinglinkPrecision` is `Method` (the default), `MethodRta` or `Class`:
 
 - `Method` labels each conflict by whether your code can reach it: reachable, reflective (only a framework or reflection rule reaches it), latent (never called), guarded (inside a `catch` for that error) or probed (the code checks for the class first).
   The build fails on reachable and reflective ones.
+- `MethodRta` is `Method` that only follows classes something builds, so it reports fewer conflicts for code that never runs. It follows a class loaded by a computed name, or a `ServiceLoader` or `DriverManager` lookup, as `Method` does, and the verbose report lists the conflicts it left out that `Method` would reach.
 - `Class` has no call graph: every conflict counts, and only the three kinds sbt-missinglink always reported (missing class, method and field) are shown, in its report layout.
 
 ### Scanning the dependencies
@@ -91,8 +92,7 @@ By default, all subpackages of the specified package are also ignored, but this 
 
 ### Understanding the conflict report
 
-By default `missinglinkCheck` reports the total conflict count, then a concise summary. At `Method` precision it says how many conflicts your code can reach and how many it cannot, which dependencies hold the reachable ones, and a ready-to-paste snippet
-that excludes only the dependencies whose conflicts are all unreachable. A reachable conflict in your own project is shown with its method and line.
+By default `missinglinkCheck` reports the total conflict count, then a concise summary. At `Method` precision it says how many conflicts your code can reach, which dependencies hold them, and a ready-to-paste snippet that ignores those dependencies. A reachable conflict in your own project is shown with its method and line.
 
 When a conflict involves a dependency whose version resolution replaced, the report says so:
 

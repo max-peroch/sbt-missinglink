@@ -88,6 +88,14 @@ class ConflictSummarySuite extends munit.FunSuite {
     assert(!brief.exists(_.contains("Reached through")), brief.toString)
   }
 
+  test("the conflicts RTA left latent are listed by where they are referenced, and said to be so") {
+    val demoted = List(reachable.copy(describe = "a.B#run -> x.Gone.x"), reachable.copy(describe = "a.B#other -> x.Gone.y")).map(_.copy(label = "LATENT", failing = false, demotedByRta = true))
+    val lines   = ConflictSummary.demotedLines(demoted)
+    assertEquals(lines.head, "2 conflicts left latent by MethodRta that class hierarchy analysis reaches (nothing the walk can see builds the class that would reach them):")
+    assertEquals(lines.tail, List("  a.B#other -> x.Gone.y", "  a.B#run -> x.Gone.x"))
+    assertEquals(ConflictSummary.demotedLines(Nil), Nil)
+  }
+
   private val nettyEviction = Eviction("io.netty", "netty-common", "4.1", List(EvictedVersion("4.0", List("a:one", "b:two", "c:three", "d:four"))))
 
   test("a version that resolution replaced is named when a conflict involves that module, in both layouts") {

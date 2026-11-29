@@ -32,7 +32,8 @@ private[sbtmissinglink] final case class EngineConflict(
     failing: Boolean,
     reportedByMissinglink: Boolean,
     targetClass: String = "",
-    route: List[String] = Nil
+    route: List[String] = Nil,
+    demotedByRta: Boolean = false
 ) {
   def isMissingClass: Boolean = category == Category.ClassNotFound
 
