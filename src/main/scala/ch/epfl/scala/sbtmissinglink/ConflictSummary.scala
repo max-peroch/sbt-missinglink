@@ -57,6 +57,37 @@ private[sbtmissinglink] object ConflictSummary {
       } ++
       List("    )")
 
+  /** The most packages worth offering to ignore: more is a list nobody should paste without reading the report. */
+  private val PackagesOffered = 5
+
+  /** The packages the missing classes are in, a subpackage left out when its parent is listed, sorted. None if a missing class has no package the report can
+    * name (its class is unknown, or in the default package): a snippet for some of them would look like the answer for all of them.
+    */
+  private[sbtmissinglink] def missingPackages(conflicts: List[EngineConflict]): List[String] = {
+    val packages = conflicts.filter(_.isMissingClass).map(c => packageOf(c.targetClass))
+    if (packages.contains(None)) Nil
+    else {
+      val named = packages.flatten.distinct
+      named.filterNot(p => named.exists(parent => parent != p && p.startsWith(parent + "."))).sorted
+    }
+  }
+
+  private def packageOf(className: String): Option[String] = {
+    val dot = className.lastIndexOf('.')
+    if (dot > 0) Some(className.substring(0, dot)) else None
+  }
+
+  /** The `missinglinkIgnoreDestinationPackages` snippet for the packages the missing classes are in; nothing if there are none, or too many to offer. */
+  private def packageIgnoreSnippet(conflicts: List[EngineConflict]): List[String] = {
+    val packages = missingPackages(conflicts)
+    if (packages.isEmpty || packages.size > PackagesOffered) Nil
+    else
+      List(
+        "Or, if the classes are optional, ignore the packages they are missing from:",
+        "    <proj>/missinglinkIgnoreDestinationPackages ++= List(" + packages.map(p => s"""IgnoredPackage("$p")""").mkString(", ") + ")"
+      )
+  }
+
   private def classicComment(counts: Counts): String = s"${classCount(counts.classes)}, ${memberCount(counts.members)}"
 
   private def categoryDesc(category: Category): String = category match {
@@ -214,7 +245,7 @@ private[sbtmissinglink] object ConflictSummary {
       if (perModule.isEmpty) Nil
       else "Exclude the dependencies that reference them:" +: exclusionSnippet(perModule, (_, counts) => classicComment(counts))
 
-    kindLines(conflicts) ++ exclusions ++ projectLocalNote(conflicts, modules) ++ evictionNote(conflicts, modules, evictions) :+ verbosePointer
+    kindLines(conflicts) ++ exclusions ++ packageIgnoreSnippet(conflicts) ++ projectLocalNote(conflicts, modules) ++ evictionNote(conflicts, modules, evictions) :+ verbosePointer
   }
 
   private def projectLocalNote(conflicts: List[EngineConflict], modules: Map[String, ModuleID]): List[String] = {
@@ -250,6 +281,7 @@ private[sbtmissinglink] object ConflictSummary {
        else
          "These can fail at run time: align the versions of the dependencies below (see `show <proj>/evicted`), fix the code that calls into them, or ignore them:" +:
            exclusionSnippet(perModule, (_, counts) => classicComment(counts) + (if (counts.others > 0) s", ${counts.others} other" else ""))) ++
+      packageIgnoreSnippet(shown) ++
       projectLocalSites(shown, modules)
   }
 

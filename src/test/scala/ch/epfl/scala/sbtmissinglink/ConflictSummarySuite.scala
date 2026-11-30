@@ -56,6 +56,26 @@ class ConflictSummarySuite extends munit.FunSuite {
     assert(lines.exists(l => l.contains("""moduleFilter(organization = "io.netty", name = "netty-common")""") && l.endsWith("// 1 missing class, 0 missing members")), "it is offered to be ignored: " + lines)
   }
 
+  private val snippet = "    <proj>/missinglinkIgnoreDestinationPackages ++= List("
+
+  test("the packages the missing classes are in are offered to be ignored, in both layouts, with a subpackage merged into its parent") {
+    val conflicts = List("com.acme.util.Gone", "com.acme.Other", "org.zed.Gone").map(c => reachable.copy(targetClass = c))
+    for (layout <- List(Layout.Classic, Layout.Labelled)) {
+      val lines = ConflictSummary.lines(conflicts, modules, verbose = false, layout = layout)
+      assert(lines.contains(snippet + """IgnoredPackage("com.acme"), IgnoredPackage("org.zed"))"""), s"$layout: $lines")
+    }
+  }
+
+  test("no package is offered for a missing member, a class that is not known, or more than five packages") {
+    def offered(cs: List[EngineConflict]): Boolean = ConflictSummary.lines(cs, modules, verbose = false, layout = Layout.Labelled).exists(_.startsWith(snippet))
+    assert(!offered(List(conflict("io.netty:netty-common:4.1", "METHOD_SIGNATURE_NOT_FOUND").copy(targetClass = "com.acme.Thing"))))
+    assert(!offered(List(reachable)), "a class that is not known")
+    assert(!offered(List(reachable.copy(targetClass = "com.acme.Gone"), reachable)), "one of two that is not known")
+    assert(offered(List(reachable.copy(targetClass = "p5.Gone"))))
+    assert(!offered((1 to 6).toList.map(i => reachable.copy(targetClass = s"p$i.Gone"))), "more than five")
+    assert(offered((1 to 5).toList.map(i => reachable.copy(targetClass = s"p$i.Gone"))), "five")
+  }
+
   test("the verb agrees with the count, in both layouts") {
     val member = conflict("io.netty:netty-common:4.1", "METHOD_SIGNATURE_NOT_FOUND")
     val one = ConflictSummary.lines(List(member), modules, verbose = false, layout = Layout.Labelled)
