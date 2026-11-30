@@ -116,28 +116,45 @@ class ConflictSummarySuite extends munit.FunSuite {
     assertEquals(ConflictSummary.demotedLines(Nil), Nil)
   }
 
-  private val nettyEviction = Eviction("io.netty", "netty-common", "4.1", List(EvictedVersion("4.0", List("a:one", "b:two", "c:three", "d:four"))))
+  // A member jcl-over-slf4j needs is missing from the class netty-common holds: netty-common was replaced by a version jcl-over-slf4j did not ask for.
+  private val member = conflict("org.slf4j:jcl-over-slf4j:2.0", "METHOD_SIGNATURE_NOT_FOUND").copy(existsIn = "io.netty:netty-common:4.1")
+  private val nettyEviction =
+    Eviction("io.netty", "netty-common", "4.1", List(EvictedVersion("4.0", List("org.slf4j:jcl-over-slf4j", "b:two", "c:three", "d:four")), EvictedVersion("3.9", List("e:five"))))
 
-  test("a version that resolution replaced is named when a conflict involves that module, in both layouts") {
+  test("a missing member names the replaced version of the module that holds the class, if the dependency that needs it asked for that version, in both layouts") {
     for (layout <- List(Layout.Classic, Layout.Labelled)) {
-      val lines = ConflictSummary.lines(List(reachable), modules, verbose = false, layout = layout, evictions = List(nettyEviction))
+      val lines = ConflictSummary.lines(List(member), modules, verbose = false, layout = layout, evictions = List(nettyEviction))
       assert(lines.exists(_.startsWith("Versions that dependency resolution replaced")), s"$layout: $lines")
-      assert(lines.contains("  - io.netty:netty-common: 4.0 (wanted by a:one, b:two, c:three, ...) replaced by 4.1"), s"$layout: $lines")
+      assert(lines.contains("  - io.netty:netty-common: 4.0 (wanted by org.slf4j:jcl-over-slf4j, b:two, c:three, ...) replaced by 4.1"), s"$layout: $lines")
+      assert(!lines.exists(_.contains("3.9")), s"a version nobody involved asked for is left out: $lines")
     }
   }
 
-  test("a replaced version is named when a module the conflicts involve is one that asked for it") {
-    val eviction = Eviction("com.google.guava", "guava", "31.1", List(EvictedVersion("16.0.1", List("io.netty:netty-common"))))
+  test("a missing class, whose holder is not known, names the replaced versions the dependency that needs it asked for") {
+    val eviction = Eviction("com.google.guava", "guava", "31.1", List(EvictedVersion("16.0.1", List("org.slf4j:jcl-over-slf4j"))))
+    val missing  = conflict("org.slf4j:jcl-over-slf4j:2.0")
     for (layout <- List(Layout.Classic, Layout.Labelled)) {
-      val lines = ConflictSummary.lines(List(reachable), modules, verbose = false, layout = layout, evictions = List(eviction))
-      assert(lines.contains("  - com.google.guava:guava: 16.0.1 (wanted by io.netty:netty-common) replaced by 31.1"), s"$layout: $lines")
+      val lines = ConflictSummary.lines(List(missing), modules, verbose = false, layout = layout, evictions = List(eviction))
+      assert(lines.contains("  - com.google.guava:guava: 16.0.1 (wanted by org.slf4j:jcl-over-slf4j) replaced by 31.1"), s"$layout: $lines")
     }
   }
 
-  test("a replaced version of a module no conflict involves is not mentioned") {
-    val unrelated = Eviction("org.other", "lib", "2", List(EvictedVersion("1", List("x:y"))))
-    val lines = ConflictSummary.lines(List(reachable), modules, verbose = false, layout = Layout.Labelled, evictions = List(unrelated))
+  test("a replacement is not named when it cannot explain the conflict: another dependency asked for it, or the holder is another module") {
+    val others = Eviction("org.other", "lib", "2", List(EvictedVersion("1", List("x:y"))))
+    val lines  = ConflictSummary.lines(List(member), modules, verbose = false, layout = Layout.Labelled, evictions = List(others))
     assert(!lines.exists(_.contains("replaced")), lines.toString)
+    // The member is missing from netty-common, so a replaced guava that jcl-over-slf4j asked for is not the cause.
+    val guava = Eviction("com.google.guava", "guava", "31.1", List(EvictedVersion("16.0.1", List("org.slf4j:jcl-over-slf4j"))))
+    assert(!ConflictSummary.lines(List(member), modules, verbose = false, layout = Layout.Labelled, evictions = List(guava)).exists(_.contains("replaced")))
+    // The dependency that needs the class did not ask for the replaced version.
+    val askedByOther = Eviction("io.netty", "netty-common", "4.1", List(EvictedVersion("4.0", List("b:two"))))
+    assert(!ConflictSummary.lines(List(member), modules, verbose = false, layout = Layout.Labelled, evictions = List(askedByOther)).exists(_.contains("replaced")))
+  }
+
+  test("a missing member in the project's own code names the replaced versions of the module that holds the class") {
+    val own   = conflict("project", "METHOD_SIGNATURE_NOT_FOUND").copy(existsIn = "io.netty:netty-common:4.1")
+    val lines = ConflictSummary.lines(List(own), modules, verbose = false, layout = Layout.Labelled, evictions = List(nettyEviction))
+    assert(lines.exists(_.startsWith("  - io.netty:netty-common: 3.9 (wanted by e:five); 4.0")), lines.toString)
   }
 
   test("the verbose breakdown lists artifacts and classes in sorted order") {

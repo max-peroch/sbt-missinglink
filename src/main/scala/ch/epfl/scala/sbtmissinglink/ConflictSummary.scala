@@ -196,18 +196,29 @@ private[sbtmissinglink] object ConflictSummary {
 
   private val RequestersShown = 3
 
-  /** Dependency resolution may be what broke them: a version a dependency was built against was replaced by another. Only modules the failing conflicts involve. */
+  /** Dependency resolution may be what broke them: the dependency that makes a failing reference asked for a version that was replaced. Only an eviction that
+    * can explain a conflict is named, and only the replaced versions that dependency asked for:
+    *  - when the module that holds the class is known (a missing member), the replaced module must be that one;
+    *  - when it is not (a missing class), any module that dependency asked for in a replaced version may be where the class went;
+    *  - a conflict in the project's own code has no dependency that asked, so it names the replaced versions of the module that holds the class, if known.
+    */
   private def evictionNote(conflicts: List[EngineConflict], modules: Map[String, ModuleID], evictions: List[Eviction]): List[String] = {
-    val involved = conflicts.flatMap(c => List(c.usedBy, c.existsIn).flatMap(modules.get)).map(moduleKey).toSet
-    val involvedNames = involved.map { case (org, name) => s"$org:$name" }
-    // A replaced module matters if a conflict is in it, or in a module that asked for the version that was replaced.
-    def relevantTo(e: Eviction): Boolean = involved.contains((e.organization, e.name)) || e.evicted.exists(_.requestedBy.exists(involvedNames.contains))
-    val relevant = evictions.filter(relevantTo).sortBy(e => (e.organization, e.name))
+    def name(m: ModuleID): String = s"${m.organization}:${m.name}"
+    val causes: List[(Eviction, EvictedVersion)] = conflicts.flatMap { c =>
+      val user   = modules.get(c.usedBy).map(name)
+      val holder = modules.get(c.existsIn).map(moduleKey)
+      evictions.flatMap { e =>
+        val holds = holder.forall(_ == (e.organization, e.name))
+        val asked = e.evicted.filter(v => user.fold(holder.isDefined)(v.requestedBy.contains))
+        if (holds) asked.map(e -> _) else Nil
+      }
+    }
+    val relevant = causes.groupBy(_._1).toList.sortBy { case (e, _) => (e.organization, e.name) }
     if (relevant.isEmpty) Nil
     else
       "Versions that dependency resolution replaced, which may be what broke these (see `show <proj>/evicted`):" +:
-        relevant.map { e =>
-          val wanted = e.evicted.map { v =>
+        relevant.map { case (e, pairs) =>
+          val wanted = pairs.map(_._2).distinct.sortBy(_.version).map { v =>
             val who = v.requestedBy.take(RequestersShown).mkString(", ") + (if (v.requestedBy.size > RequestersShown) ", ..." else "")
             s"${v.version} (wanted by $who)"
           }
