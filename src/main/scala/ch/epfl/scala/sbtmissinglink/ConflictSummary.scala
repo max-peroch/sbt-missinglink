@@ -157,8 +157,31 @@ private[sbtmissinglink] object ConflictSummary {
 
   /** The full per-class breakdown of `conflicts`: who references what, from which methods. */
   /** How the application reaches the conflicts that fail: the shortest of their routes, the methods from the application to the one holding the reference. */
-  private def routeLines(conflicts: List[EngineConflict]): List[String] =
-    conflicts.map(_.route).filter(_.nonEmpty).sortBy(_.size).headOption.fold(List.empty[String])(route => "      Reached through:" +: route.map("        " + _))
+  private def routeLines(conflicts: List[EngineConflict], header: String): List[String] =
+    conflicts.map(_.route).filter(_.nonEmpty).sortBy(_.size).headOption.fold(List.empty[String])(route => ("      " + header) +: withoutRepeats(route).map("        " + _))
+
+  /** A step is named by its class and method, so a bridge method and the method it bridges to (an overload the compiler made for a generic signature) read as
+    * the same step twice: one line, the one that says it was chosen among several targets when either does.
+    */
+  private[sbtmissinglink] def withoutRepeats(route: List[String]): List[String] = {
+    def name(step: String): String = step.indexOf("  [") match {
+      case -1 => step
+      case at => step.substring(0, at)
+    }
+    route.foldLeft(List.empty[String]) {
+      case (last :: before, step) if name(last) == name(step) => (if (step.contains("  [")) step else last) :: before
+      case (acc, step)                                        => step :: acc
+    }.reverse
+  }
+
+  /** What is wrong, and with what: the reason, and the thing it is about when the reason does not name it (a missing field is named without its class). */
+  private def problemLine(describe: String, reason: String): String = {
+    val target = describe.indexOf(" -> ") match {
+      case -1 => ""
+      case at => describe.substring(at + 4)
+    }
+    "      Problem: " + (if (target.isEmpty || reason.contains(target)) reason else s"$reason ($target)")
+  }
 
   private def verboseLines(conflicts: List[EngineConflict], layout: Layout): List[String] =
     conflicts.groupBy(_.category).toList.sortBy(_._1.name).flatMap { case (category, inCategory) =>
@@ -167,12 +190,22 @@ private[sbtmissinglink] object ConflictSummary {
           ("  In artifact: " + artifact) +: inArtifact.groupBy(_.fromClass).toList.sortBy(_._1).flatMap { case (className, inClass) =>
             ("    In class: " + className) +: inClass.groupBy(c => (c.describe, c.reason, c.existsIn, c.label)).toList.sortBy(_._1).flatMap {
               case ((describe, reason, existsIn, label), sameProblem) =>
-                List("      " + describe, "      Problem: " + reason) ++
-                  (if (layout == Layout.Labelled) List("      Reachability: " + label.toLowerCase) else Nil) ++
-                  (if (existsIn != UnknownEntry) List("      Found in: " + existsIn) else Nil) ++
-                  List("      Referenced from:") ++
-                  sameProblem.map(callSite).distinct.sorted.map("        " + _) ++
-                  routeLines(sameProblem) ++
+                (layout match {
+                  case Layout.Classic =>
+                    List("      " + describe, "      Problem: " + reason) ++
+                      (if (existsIn != UnknownEntry) List("      Found in: " + existsIn) else Nil) ++
+                      List("      Referenced from:") ++
+                      sameProblem.map(callSite).distinct.sorted.map("        " + _) ++
+                      routeLines(sameProblem, "Reached through:")
+                  case Layout.Labelled =>
+                    List(problemLine(describe, reason)) ++
+                      // The summary already says these are conflicts the code can reach: only a label that says less than that is worth a line.
+                      (if (label != "REACHABLE") List("      Reachability: " + label.toLowerCase) else Nil) ++
+                      (if (existsIn != UnknownEntry) List("      Found in: " + existsIn) else Nil) ++
+                      List("      Used in:") ++
+                      sameProblem.map(callSite).distinct.sorted.map("        " + _) ++
+                      routeLines(sameProblem, "Your code gets there through:")
+                }) ++
                   List("      --------")
             }
           }

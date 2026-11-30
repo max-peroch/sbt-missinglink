@@ -90,10 +90,12 @@ class ConflictSummarySuite extends munit.FunSuite {
     assert(lines.contains("  - go(java.lang.String, int, long[]):40"), lines.toString)
   }
 
-  test("the verbose layout says how reachable each conflict is, in the labelled layout only") {
+  test("the verbose layout says how reachable a conflict is only when it is less than reachable, and in the labelled layout only") {
     val labelled = ConflictSummary.lines(List(reachable), modules, verbose = true, layout = Layout.Labelled)
-    assert(labelled.contains("      Reachability: reachable"), labelled.toString)
-    val classic = ConflictSummary.lines(List(reachable), modules, verbose = true, layout = Layout.Classic)
+    assert(!labelled.exists(_.contains("Reachability")), labelled.toString)
+    val reflective = ConflictSummary.lines(List(reachable.copy(label = "REFLECTIVE")), modules, verbose = true, layout = Layout.Labelled)
+    assert(reflective.contains("      Reachability: reflective"), reflective.toString)
+    val classic = ConflictSummary.lines(List(reachable.copy(label = "REFLECTIVE")), modules, verbose = true, layout = Layout.Classic)
     assert(!classic.exists(_.contains("Reachability")), classic.toString)
   }
 
@@ -101,11 +103,11 @@ class ConflictSummarySuite extends munit.FunSuite {
     val long  = reachable.copy(route = List("app.Main.run", "lib.B.mid", "lib.A.go"))
     val short = reachable.copy(route = List("app.Main.run", "lib.A.go"))
     val verbose = ConflictSummary.lines(List(long, short), modules, verbose = true, layout = Layout.Labelled)
-    val at      = verbose.indexOf("      Reached through:")
+    val at      = verbose.indexOf("      Your code gets there through:")
     assert(at >= 0, verbose.toString)
-    assertEquals(verbose.slice(at, at + 3), List("      Reached through:", "        app.Main.run", "        lib.A.go"))
+    assertEquals(verbose.slice(at, at + 3), List("      Your code gets there through:", "        app.Main.run", "        lib.A.go"))
     val brief = ConflictSummary.lines(List(long), modules, verbose = false, layout = Layout.Labelled)
-    assert(!brief.exists(_.contains("Reached through")), brief.toString)
+    assert(!brief.exists(_.contains("gets there through")), brief.toString)
   }
 
   test("the conflicts RTA left latent are listed by where they are referenced, and said to be so") {
@@ -178,5 +180,28 @@ class ConflictSummarySuite extends munit.FunSuite {
   test("a method descriptor is shown as its parameter types") {
     assertEquals(ConflictSummary.prettyMethod("m", "([[Ljava/util/List;ZD)V"), "m(java.util.List[][], boolean, double)")
     assertEquals(ConflictSummary.prettyMethod("m", "()V"), "m()")
+  }
+
+  test("the labelled layout names the problem, where it is used and how the code gets there, without the arrow line; the classic one keeps its own") {
+    val c         = reachable.copy(describe = "a.B#run -> x.Gone", reason = "Class not found: x.Gone", route = List("app.Main.run", "a.B.run"))
+    val labelled = ConflictSummary.lines(List(c), modules, verbose = true, layout = Layout.Labelled)
+    assert(!labelled.exists(_.contains("->")), labelled.toString)
+    assert(labelled.contains("      Problem: Class not found: x.Gone"), labelled.toString)
+    assert(labelled.contains("      Used in:") && !labelled.exists(_.contains("Referenced from")), labelled.toString)
+    val classic = ConflictSummary.lines(List(c), modules, verbose = true, layout = Layout.Classic)
+    assert(classic.contains("      a.B#run -> x.Gone") && classic.contains("      Referenced from:") && classic.contains("      Reached through:"), classic.toString)
+  }
+
+  test("a problem that does not name what it is about gets it from the conflict: a missing field is named without its class") {
+    val field   = reachable.copy(describe = "a.B#run -> x.Owner.size", reason = "Field not found: size")
+    val labelled = ConflictSummary.lines(List(field), modules, verbose = true, layout = Layout.Labelled)
+    assert(labelled.contains("      Problem: Field not found: size (x.Owner.size)"), labelled.toString)
+  }
+
+  test("a step that reads the same twice in a route (a bridge method and what it bridges to) is one line, keeping the note that it was chosen among several") {
+    val route = List("app.Main.run", "lib.P.step  [one of 9 possible targets of the call]", "lib.P.step", "lib.P.go", "lib.P.go", "lib.Q.go")
+    assertEquals(ConflictSummary.withoutRepeats(route), List("app.Main.run", "lib.P.step  [one of 9 possible targets of the call]", "lib.P.go", "lib.Q.go"))
+    assertEquals(ConflictSummary.withoutRepeats(List("a.B.f", "a.B.f  [one of 2 possible targets of the call]")), List("a.B.f  [one of 2 possible targets of the call]"))
+    assertEquals(ConflictSummary.withoutRepeats(Nil), Nil)
   }
 }
