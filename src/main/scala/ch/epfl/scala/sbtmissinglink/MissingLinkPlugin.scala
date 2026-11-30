@@ -95,7 +95,8 @@ object MissingLinkPlugin extends AutoPlugin {
 
     val missinglinkPrecision: SettingKey[MissinglinkPrecision] =
       settingKey[MissinglinkPrecision](
-        "Method (the default) works out which conflicts the project can reach; MethodRta does too, but only follows classes that something builds, and says what that left out; " +
+        "MethodRta (the default) works out which conflicts the project can reach, following only the classes that something builds, and says what that left out; " +
+          "Method does too, but follows every class that could be built; " +
           "Class reports every conflict, as missinglink-core does " +
           "(the default when missinglinkScanDependencies is true)."
       )
@@ -280,7 +281,7 @@ object MissingLinkPlugin extends AutoPlugin {
   override def projectSettings: Seq[Setting[?]] = {
     // Scanning the dependencies implies class precision, so a build that sets only that keeps sbt-missinglink's behaviour.
     Seq(
-      missinglinkPrecision := (if (missinglinkScanDependencies.value) MissinglinkPrecision.Class else MissinglinkPrecision.Method),
+      missinglinkPrecision := (if (missinglinkScanDependencies.value) MissinglinkPrecision.Class else MissinglinkPrecision.MethodRta),
       missinglinkCacheDirectory := Some(target.value / "reachable-linkage")
     ) ++
       inConfig(Compile)(configSettings) ++

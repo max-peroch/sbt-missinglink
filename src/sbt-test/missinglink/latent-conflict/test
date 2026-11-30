@@ -1,6 +1,6 @@
 > compile
 
-# The broken method is in a class the project uses but nothing it calls reaches it: by default (method precision) the build passes.
+# The broken method is in a class the project uses but nothing it calls reaches it: by default (method precision with RTA) the build passes.
 > Compile/missinglinkCheck
 > missinglinkCheck
 
