@@ -8,6 +8,13 @@
 -> Compile/missinglinkCheck
 > set missinglinkKeepRulesFile := None
 
+# A class-load log is read, and one that cannot be read is an error, not something ignored.
+> set missinglinkClassLoadLog := Some(baseDirectory.value / "run.log")
+> Compile/missinglinkCheck
+> set missinglinkClassLoadLog := Some(baseDirectory.value / "absent.log")
+-> Compile/missinglinkCheck
+> set missinglinkClassLoadLog := None
+
 # Where the checker keeps what it learns about jars is a choice too, and none means nothing is written.
 > set missinglinkCacheDirectory := None
 > Compile/missinglinkCheck

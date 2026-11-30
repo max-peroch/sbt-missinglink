@@ -107,6 +107,12 @@ object MissingLinkPlugin extends AutoPlugin {
           "Added to the built-in rules for Guice, Spring, Jackson, Gson, servlet containers, Akka and Pekko."
       )
 
+    val missinglinkClassLoadLog: SettingKey[Option[File]] =
+      settingKey[Option[File]](
+        "Optional log of a real run (java -Xlog:class+load:file=run.log ..., or -verbose:class on Java 8): the classes it loaded count as used, and with MethodRta " +
+          "it stands for the classes that code builds by a name computed at run time, so MethodRta keeps its precision. Only what that run did is covered."
+      )
+
     val missinglinkCacheDirectory: SettingKey[Option[File]] =
       settingKey[Option[File]]("Where the checker keeps what it learns about jars between runs; none means nothing is written.")
   }
@@ -167,6 +173,7 @@ object MissingLinkPlugin extends AutoPlugin {
             scanDependencies = scanDependencies,
             precision = precision,
             keepRulesFile = missinglinkKeepRulesFile.value,
+            classLoadLog = missinglinkClassLoadLog.value,
             cacheDirectory = missinglinkCacheDirectory.value,
             routes = missinglinkVerbose.value
           ),
@@ -277,6 +284,7 @@ object MissingLinkPlugin extends AutoPlugin {
     missinglinkExcludedDependencies := Nil,
     missinglinkVerbose := false,
     missinglinkKeepRulesFile := None,
+    missinglinkClassLoadLog := None,
   )
 
   override def projectSettings: Seq[Setting[?]] = {
@@ -333,6 +341,7 @@ object MissingLinkPlugin extends AutoPlugin {
       scanDependencies: Boolean,
       precision: MissinglinkPrecision,
       keepRulesFile: Option[File],
+      classLoadLog: Option[File],
       cacheDirectory: Option[File],
       routes: Boolean
   )
@@ -366,6 +375,7 @@ object MissingLinkPlugin extends AutoPlugin {
     request.put("ignoreDestinationPackages", packages(ignoreDestination))
     request.put("targetDestinationPackages", packages(targetDestination))
     settings.keepRulesFile.foreach(f => request.put("keepRulesFile", f.getAbsolutePath))
+    settings.classLoadLog.foreach(f => request.put("classLoadLog", f.getAbsolutePath))
     settings.cacheDirectory.foreach(f => request.put("cacheDirectory", f.getAbsolutePath))
     // The route to a conflict is only printed in the verbose report.
     request.put("routes", java.lang.Boolean.valueOf(settings.routes))

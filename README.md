@@ -76,6 +76,16 @@ keep-members com.acme.Wired        # a method or field the container uses
 
 The directives are described in the reachable-linkage README.
 
+### A log of a real run
+
+Classes built by a name computed at run time cannot be seen in the bytecode. A class-load log of a run that exercises the application stands for them: the classes it loaded count as used, and `MethodRta` keeps its precision instead of following every class.
+
+```
+missinglinkClassLoadLog := Some(baseDirectory.value / "run.log")   // java -Xlog:class+load:file=run.log ...
+```
+
+Only what that run did is covered.
+
 ### Ignore conflicts in certain packages
 
 Conflicts can be ignored based on the package name of the class that has the conflict.
