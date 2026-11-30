@@ -182,7 +182,9 @@ object MissingLinkPlugin extends AutoPlugin {
           missinglinkIgnoreDestinationPackages.value.map(p => (p.name, p.ignoreSubpackages)),
           missinglinkTargetDestinationPackages.value.map(p => (p.name, p.targetSubpackages))
         )
-        val (result, leftOut) = OptionalDependencies.without(EngineBridge.check(request), entries.collect { case SbtEntry(name, path, Some(_)) => name -> path }.toMap)
+        val (result, removed) = OptionalDependencies.without(EngineBridge.check(request), entries.collect { case SbtEntry(name, path, Some(_)) => name -> path }.toMap)
+        // Only what the report would have shown: a conflict the check found but the project cannot reach is not one the note should count.
+        val leftOut = removed.count(c => fails(c, scanDependencies) && (precision != MissinglinkPrecision.Class || c.reportedByMissinglink))
         result.warnings.foreach(w => log.warn(w))
         if (missinglinkVerbose.value) result.notes.foreach(n => log.info(n))
         logFilterEffects(result, log)
@@ -261,12 +263,7 @@ object MissingLinkPlugin extends AutoPlugin {
     log.error(total)
 
     ConflictSummary.lines(shown, modules, settings.verbose, layout, evictionData).foreach(line => log.error(line))
-    // The verbose breakdown can run long: the total and what kinds it is are said again where the output ends.
     if (settings.verbose && settings.optionalLeftOut > 0) log.error(optionalNote(settings.optionalLeftOut))
-    if (settings.verbose) {
-      log.error(total)
-      ConflictSummary.kindLines(shown).foreach(line => log.error(line))
-    }
 
     if (settings.failOnConflicts) throw new MessageOnlyException("Conflicts found")
   }
