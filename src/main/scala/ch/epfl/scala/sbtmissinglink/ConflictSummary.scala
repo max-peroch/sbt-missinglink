@@ -162,7 +162,7 @@ private[sbtmissinglink] object ConflictSummary {
     * call that could land in several methods is marked, and what follows it is indented one level, so that the route reads as a choice made there.
     */
   private def routeLines(conflicts: List[EngineConflict], header: String): List[String] =
-    conflicts.map(_.route).filter(_.nonEmpty).sortBy(_.size).headOption.fold(List.empty[String])(route => ("      " + header) +: nested(withoutRepeats(route)))
+    conflicts.map(_.route).filter(_.nonEmpty).sortBy(_.size).headOption.fold(List.empty[String])(route => ("      " + header) +: nested(shortened(withoutRepeats(route))))
 
   private val Choice = "  (any implementation)"
 
@@ -176,6 +176,50 @@ private[sbtmissinglink] object ConflictSummary {
       }
       ._1
       .reverse
+
+  /** A step split into its package, its class and method (the last two segments), and the note after it that says it is a choice. */
+  private def parts(step: String): (List[String], List[String], String) = {
+    val at      = step.indexOf(Choice)
+    val named   = if (at < 0) step else step.substring(0, at)
+    val suffix  = if (at < 0) "" else step.substring(at)
+    val segment = named.split('.').toList
+    (segment.dropRight(2), segment.takeRight(2), suffix)
+  }
+
+  @scala.annotation.tailrec
+  private def commonPrefix(a: List[String], b: List[String], acc: List[String] = Nil): List[String] = (a, b) match {
+    case (x :: xs, y :: ys) if x == y => commonPrefix(xs, ys, x :: acc)
+    case _                            => acc.reverse
+  }
+
+  private val SharedSegmentsNeeded = 2
+
+  /** The steps as short as they read: the package the whole route shares (when it is at least two segments) is cut down to its first letters in each step
+    * (`s.a.r.j.m.s.c.m.c` for `software.aws.rds.jdbc.mysql.shading.com.mysql.cj`), and what follows it is left whole, since that is what tells the steps
+    * apart. A route with no such package has each step's package cut down but for its last two segments. The report has the full class on the line above.
+    */
+  private[sbtmissinglink] def shortened(route: List[String]): List[String] = {
+    val packages = route.map(step => parts(step)._1)
+    val shared   = if (packages.size < 2) Nil else packages.reduce(commonPrefix(_, _))
+    if (shared.length >= SharedSegmentsNeeded)
+      route.map { step =>
+        val (pkg, name, suffix) = parts(step)
+        (shared.map(_.take(1)) ::: pkg.drop(shared.length) ::: name).mkString(".") + suffix
+      }
+    else route.map(abbreviated)
+  }
+
+  private val PackageSegmentsKept = 2
+
+  /** A step as `pkg.Class.method`, with the package cut down to its first letters but for its last two segments (`s.a.r.j.m.c.protocol.a`). */
+  private[sbtmissinglink] def abbreviated(step: String): String = {
+    val (pkg, name, suffix) = parts(step)
+    if (pkg.length <= PackageSegmentsKept) step
+    else {
+      val (cut, kept) = pkg.splitAt(pkg.length - PackageSegmentsKept)
+      (cut.map(_.take(1)) ::: kept ::: name).mkString(".") + suffix
+    }
+  }
 
   /** A step is named by its class and method, so a bridge method and the method it bridges to (an overload the compiler made for a generic signature) read as
     * the same step twice: one line, the one that says it is a choice when either does.

@@ -247,4 +247,32 @@ class ConflictSummarySuite extends munit.FunSuite {
     val classic = ConflictSummary.lines(List(c), modules, verbose = true, layout = Layout.Classic)
     assert(classic.contains("        go():40"), classic.toString)
   }
+
+  test("a long package in a route is cut down to its first letters but for the last two segments, and a short one is left as it is") {
+    assertEquals(
+      ConflictSummary.abbreviated("software.aws.rds.jdbc.mysql.cj.protocol.a.NativeProtocol.connect"),
+      "s.a.r.j.m.c.protocol.a.NativeProtocol.connect"
+    )
+    assertEquals(ConflictSummary.abbreviated("app.Main.run"), "app.Main.run")
+    assertEquals(ConflictSummary.abbreviated("lib.sub.Main.run"), "lib.sub.Main.run")
+    assertEquals(ConflictSummary.abbreviated("one.two.three.Main.run"), "o.two.three.Main.run")
+    assertEquals(ConflictSummary.abbreviated("alpha.beta.gamma.delta.Main.run  (any implementation)"), "a.b.gamma.delta.Main.run  (any implementation)")
+  }
+
+  test("the package a whole route shares is cut down to its first letters in each step; a route that shares none has each package cut down but for its end") {
+    val inside = List("alpha.beta.gamma.Start.go", "alpha.beta.gamma.sub.Mid.run  (any implementation)", "alpha.beta.gamma.sub.Impl.run", "alpha.beta.gamma.End.fail")
+    assertEquals(
+      ConflictSummary.shortened(inside),
+      List("a.b.g.Start.go", "a.b.g.sub.Mid.run  (any implementation)", "a.b.g.sub.Impl.run", "a.b.g.End.fail")
+    )
+    val mixed = List("app.Main.run", "software.aws.rds.jdbc.mysql.cj.protocol.a.Native.connect")
+    assertEquals(ConflictSummary.shortened(mixed), List("app.Main.run", "s.a.r.j.m.c.protocol.a.Native.connect"))
+    assertEquals(ConflictSummary.shortened(List("a.b.Only.go")), List("a.b.Only.go"))
+  }
+
+  test("a shortened route needs no title to say what it is short for") {
+    val c      = reachable.copy(route = List("lib.core.A.go", "lib.core.B.run"))
+    val titles = ConflictSummary.lines(List(c), modules, verbose = true, layout = Layout.Labelled).filter(_.contains("gets there through"))
+    assertEquals(titles, List("      Your code gets there through:"))
+  }
 }
