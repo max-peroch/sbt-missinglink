@@ -199,9 +199,52 @@ class ConflictSummarySuite extends munit.FunSuite {
   }
 
   test("a step that reads the same twice in a route (a bridge method and what it bridges to) is one line, keeping the note that it was chosen among several") {
-    val route = List("app.Main.run", "lib.P.step  [one of 9 possible targets of the call]", "lib.P.step", "lib.P.go", "lib.P.go", "lib.Q.go")
-    assertEquals(ConflictSummary.withoutRepeats(route), List("app.Main.run", "lib.P.step  [one of 9 possible targets of the call]", "lib.P.go", "lib.Q.go"))
-    assertEquals(ConflictSummary.withoutRepeats(List("a.B.f", "a.B.f  [one of 2 possible targets of the call]")), List("a.B.f  [one of 2 possible targets of the call]"))
+    val route = List("app.Main.run", "lib.P.step  (any implementation)", "lib.P.step", "lib.P.go", "lib.P.go", "lib.Q.go")
+    assertEquals(ConflictSummary.withoutRepeats(route), List("app.Main.run", "lib.P.step  (any implementation)", "lib.P.go", "lib.Q.go"))
+    assertEquals(ConflictSummary.withoutRepeats(List("a.B.f", "a.B.f  (any implementation)")), List("a.B.f  (any implementation)"))
     assertEquals(ConflictSummary.withoutRepeats(Nil), Nil)
+  }
+
+  test("the verbose breakdown is closed by the total and the summary, and the brief report opens with its summary") {
+    val closing = List("1 conflict found!")
+    val verbose = ConflictSummary.lines(List(reachable), modules, verbose = true, layout = Layout.Labelled, closing = closing)
+    assert(!verbose.headOption.exists(_.startsWith("Missinglink summary")), verbose.toString)
+    val at = verbose.indexOf("1 conflict found!")
+    assert(at > 0 && verbose(at + 1) == "Missinglink summary:", verbose.toString)
+    assert(verbose.drop(at + 2).headOption.exists(_.contains("missing from the classpath")), verbose.toString)
+    val brief = ConflictSummary.lines(List(reachable), modules, verbose = false, layout = Layout.Labelled, closing = closing)
+    assert(brief.head == "Missinglink summary:" && !brief.contains("1 conflict found!"), brief.toString)
+  }
+
+  test("the summary says how many the package filters removed, and says nothing when they removed none") {
+    val with3 = ConflictSummary.lines(List(reachable), modules, verbose = false, layout = Layout.Labelled, filtered = 3)
+    assertEquals(with3.take(3), List("Missinglink summary:", " * 1 conflict references classes missing from the classpath", " * 3 more were left out by the package filters"))
+    val verbose = ConflictSummary.lines(List(reachable), modules, verbose = true, layout = Layout.Labelled, filtered = 3)
+    assert(verbose.contains(" * 3 more were left out by the package filters"), verbose.toString)
+    val none = ConflictSummary.lines(List(reachable), modules, verbose = false, layout = Layout.Labelled)
+    assert(!none.exists(_.contains("left out by the package filters")), none.toString)
+  }
+
+  test("what follows a call that could land in several methods is indented one level deeper, and a second choice one deeper again") {
+    val route = List("app.Main.run", "lib.P.step  (any implementation)", "lib.Q.step", "lib.R.go  (any implementation)", "lib.S.go", "lib.T.go")
+    assertEquals(
+      ConflictSummary.nested(route),
+      List(
+        "        app.Main.run",
+        "        lib.P.step  (any implementation)",
+        "          lib.Q.step",
+        "          lib.R.go  (any implementation)",
+        "            lib.S.go",
+        "            lib.T.go"
+      )
+    )
+  }
+
+  test("where a reference is used says the short name of the class, with the method and the line") {
+    val c = reachable.copy(fromClass = "a.b.Holder", fromMethodName = "go", fromMethodDescriptor = "()V", fromLineNumber = 40)
+    val labelled = ConflictSummary.lines(List(c), modules, verbose = true, layout = Layout.Labelled)
+    assert(labelled.contains("        Holder.go():40"), labelled.toString)
+    val classic = ConflictSummary.lines(List(c), modules, verbose = true, layout = Layout.Classic)
+    assert(classic.contains("        go():40"), classic.toString)
   }
 }

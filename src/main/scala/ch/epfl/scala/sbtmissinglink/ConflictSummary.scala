@@ -83,7 +83,7 @@ private[sbtmissinglink] object ConflictSummary {
     if (packages.isEmpty || packages.size > PackagesOffered) Nil
     else
       List(
-        "Or, if the classes are optional, ignore the packages they are missing from:",
+        "Or, if you don't use the features that need these classes, ignore their packages:",
         "    <proj>/missinglinkIgnoreDestinationPackages ++= List(" + packages.map(p => s"""IgnoredPackage("$p")""").mkString(", ") + ")"
       )
   }
@@ -133,6 +133,9 @@ private[sbtmissinglink] object ConflictSummary {
     if (end < 0) Nil else from(1, Nil)
   }
 
+  /** The method and line that hold a reference, with the short name of its class (the full one is on the line above it in the report). */
+  private def usedIn(c: EngineConflict): String = c.fromClass.substring(c.fromClass.lastIndexOf('.') + 1) + "." + callSite(c)
+
   private def callSite(c: EngineConflict): String =
     prettyMethod(c.fromMethodName, c.fromMethodDescriptor) + (if (c.fromLineNumber != 0) ":" + c.fromLineNumber else "")
 
@@ -152,24 +155,38 @@ private[sbtmissinglink] object ConflictSummary {
   private val DemotedShown = 10
 
   private val verbosePointer =
-    "Re-run with 'missinglinkVerbose := true' to see the full per-class breakdown " +
-      "(which class references each missing symbol, and from which methods)."
+    "Re-run with 'missinglinkVerbose := true' to see the full per-class breakdown."
 
   /** The full per-class breakdown of `conflicts`: who references what, from which methods. */
-  /** How the application reaches the conflicts that fail: the shortest of their routes, the methods from the application to the one holding the reference. */
+  /** How the application reaches the conflicts that fail: the shortest of their routes, the methods from the application to the one holding the reference. A
+    * call that could land in several methods is marked, and what follows it is indented one level, so that the route reads as a choice made there.
+    */
   private def routeLines(conflicts: List[EngineConflict], header: String): List[String] =
-    conflicts.map(_.route).filter(_.nonEmpty).sortBy(_.size).headOption.fold(List.empty[String])(route => ("      " + header) +: withoutRepeats(route).map("        " + _))
+    conflicts.map(_.route).filter(_.nonEmpty).sortBy(_.size).headOption.fold(List.empty[String])(route => ("      " + header) +: nested(withoutRepeats(route)))
+
+  private val Choice = "  (any implementation)"
+
+  /** The steps, each indented by the choices before it: a step that is a choice (see `RouteStep.alternatives`) is at its own level, and the steps after it go
+    * one deeper.
+    */
+  private[sbtmissinglink] def nested(route: List[String]): List[String] =
+    route
+      .foldLeft((List.empty[String], 0)) { case ((acc, depth), step) =>
+        ((" " * (8 + 2 * depth) + step) :: acc, if (step.contains(Choice)) depth + 1 else depth)
+      }
+      ._1
+      .reverse
 
   /** A step is named by its class and method, so a bridge method and the method it bridges to (an overload the compiler made for a generic signature) read as
-    * the same step twice: one line, the one that says it was chosen among several targets when either does.
+    * the same step twice: one line, the one that says it is a choice when either does.
     */
   private[sbtmissinglink] def withoutRepeats(route: List[String]): List[String] = {
-    def name(step: String): String = step.indexOf("  [") match {
+    def name(step: String): String = step.indexOf(Choice) match {
       case -1 => step
       case at => step.substring(0, at)
     }
     route.foldLeft(List.empty[String]) {
-      case (last :: before, step) if name(last) == name(step) => (if (step.contains("  [")) step else last) :: before
+      case (last :: before, step) if name(last) == name(step) => (if (step.contains(Choice)) step else last) :: before
       case (acc, step)                                        => step :: acc
     }.reverse
   }
@@ -203,7 +220,7 @@ private[sbtmissinglink] object ConflictSummary {
                       (if (label != "REACHABLE") List("      Reachability: " + label.toLowerCase) else Nil) ++
                       (if (existsIn != UnknownEntry) List("      Found in: " + existsIn) else Nil) ++
                       List("      Used in:") ++
-                      sameProblem.map(callSite).distinct.sorted.map("        " + _) ++
+                      sameProblem.map(usedIn).distinct.sorted.map("        " + _) ++
                       routeLines(sameProblem, "Your code gets there through:")
                 }) ++
                   List("      --------")
@@ -213,17 +230,20 @@ private[sbtmissinglink] object ConflictSummary {
     }
 
   /**
-   * The report: `shown` are the conflicts that fail the build, `modules` the dependencies the entries came from.
+   * The report: `shown` are the conflicts that fail the build, `modules` the dependencies the entries came from. The verbose breakdown can run long, so its
+   * summary closes it, after `closing`; the brief report opens with its summary. `filtered` is how many conflicts the package filters removed.
    */
   def lines(
       shown: List[EngineConflict],
       modules: Map[String, ModuleID],
       verbose: Boolean,
       layout: Layout,
-      evictions: List[Eviction] = Nil
+      evictions: List[Eviction] = Nil,
+      closing: List[String] = Nil,
+      filtered: Int = 0
   ): List[String] =
     layout match {
-      case Layout.Labelled => labelledLines(shown, modules, verbose, evictions)
+      case Layout.Labelled => labelledLines(shown, modules, verbose, evictions, closing, filtered)
       case Layout.Classic  => classicLines(shown, modules, verbose, evictions)
     }
 
@@ -307,20 +327,26 @@ private[sbtmissinglink] object ConflictSummary {
       shown: List[EngineConflict],
       modules: Map[String, ModuleID],
       verbose: Boolean,
-      evictions: List[Eviction]
+      evictions: List[Eviction],
+      closing: List[String],
+      filtered: Int
   ): List[String] = {
-    val header =
-      s"Missinglink summary: ${shown.size} ${noun(shown.size)} your code can reach."
-
-    val detail = if (verbose) verboseLines(shown, Layout.Labelled) else if (shown.nonEmpty) reachableSection(shown, modules) else Nil
-    List(header) ++ detail ++ evictionNote(shown, modules, evictions) ++ (if (verbose) Nil else List(verbosePointer))
+    // The label, what kinds of conflict there are, and what the package filters took out: the count is said by the line that ends the report.
+    val removed = if (filtered > 0) List(s" * $filtered more ${if (filtered == 1) "was" else "were"} left out by the package filters") else Nil
+    if (verbose) verboseLines(shown, Layout.Labelled) ++ closing ++ List(SummaryLabel) ++ kindLines(shown) ++ removed ++ evictionNote(shown, modules, evictions)
+    else {
+      val detail = if (shown.nonEmpty) reachableSection(shown, modules, removed) else Nil
+      List(SummaryLabel) ++ detail ++ evictionNote(shown, modules, evictions) ++ List(verbosePointer)
+    }
   }
 
+  private val SummaryLabel = "Missinglink summary:"
+
   /** What the project can hit: what is broken, in which dependencies, and what to do about it. */
-  private def reachableSection(shown: List[EngineConflict], modules: Map[String, ModuleID]): List[String] = {
+  private def reachableSection(shown: List[EngineConflict], modules: Map[String, ModuleID], removed: List[String]): List[String] = {
     val perModule = byModule(shown, modules)
 
-    kindLines(shown) ++
+    kindLines(shown) ++ removed ++
       (if (perModule.isEmpty) Nil
        else
          "These can fail at run time: align the versions of the dependencies below (see `show <proj>/evicted`), fix the code that calls into them, or ignore them:" +:

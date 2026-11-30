@@ -259,13 +259,17 @@ object MissingLinkPlugin extends AutoPlugin {
         ""
 
     val conflictNoun = if (filteredTotal == 1) "conflict" else "conflicts"
-    val total = s"$filteredTotal $conflictNoun found!$diffMessage"
-    log.error(total)
+    val total        = s"$filteredTotal $conflictNoun found!$diffMessage"
+    // The labelled layout says the count once, in the line that ends the report (the exception below), so it prints no total of its own: its verbose
+    // breakdown can run long, so its summary closes it, and the brief report, which is short, opens with its summary. The classic layout opens with the total.
+    val labelled = layout == ConflictSummary.Layout.Labelled
+    val closing  = if (settings.verbose && settings.optionalLeftOut > 0) List(optionalNote(settings.optionalLeftOut)) else Nil
+    if (!labelled) log.error(total)
 
-    ConflictSummary.lines(shown, modules, settings.verbose, layout, evictionData).foreach(line => log.error(line))
-    if (settings.verbose && settings.optionalLeftOut > 0) log.error(optionalNote(settings.optionalLeftOut))
+    ConflictSummary.lines(shown, modules, settings.verbose, layout, evictionData, if (labelled) closing else Nil, removedByFilters).foreach(line => log.error(line))
+    if (!labelled) closing.foreach(line => log.error(line))
 
-    if (settings.failOnConflicts) throw new MessageOnlyException("Conflicts found")
+    if (settings.failOnConflicts) throw new MessageOnlyException(s"$filteredTotal $conflictNoun found!")
   }
 
   /** Does `conflict` fail the build? The checker says which conflicts the project can reach (`failing`); scanning the dependencies counts every one. */

@@ -102,7 +102,7 @@ By default, all subpackages of the specified package are also ignored, but this 
 
 ### Understanding the conflict report
 
-By default `missinglinkCheck` reports the total conflict count, then a concise summary. At `Method` precision it says how many conflicts your code can reach, which dependencies hold them, and a ready-to-paste snippet that ignores those dependencies. A reachable conflict in your own project is shown with its method and line.
+By default `missinglinkCheck` reports a concise summary, and ends with the total conflict count. At `Method` precision it says how many conflicts your code can reach, which dependencies hold them, and a ready-to-paste snippet that ignores those dependencies. A reachable conflict in your own project is shown with its method and line.
 
 When a dependency asked for a version that resolution replaced, and the conflict could come from that (a member missing from the module that replaced it, or a missing class), the report names that replaced version:
 
