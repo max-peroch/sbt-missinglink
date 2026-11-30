@@ -177,6 +177,7 @@ object MissingLinkPlugin extends AutoPlugin {
         )
         val (result, leftOut) = OptionalDependencies.without(EngineBridge.check(request), entries.collect { case SbtEntry(name, path, Some(_)) => name -> path }.toMap)
         result.warnings.foreach(w => log.warn(w))
+        if (missinglinkVerbose.value) result.notes.foreach(n => log.info(n))
         logFilterEffects(result, log)
         reportConflicts(
           result,

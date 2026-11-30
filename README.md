@@ -40,7 +40,7 @@ You can test another configuration, such as `Test` or `Runtime`, with:
 
 `missinglinkPrecision` is `MethodRta` (the default), `Method` or `Class`:
 
-- `MethodRta` labels each conflict as `Method` does, but only follows classes something builds, so it reports fewer conflicts for code that never runs. When reached code builds a class by a name computed at run time, it follows every class again, as `Method` does, and the result says which classes did that; `ServiceLoader` and `DriverManager` providers are the ones the classpath lists. The verbose report lists the conflicts it left out that `Method` would reach.
+- `MethodRta` labels each conflict as `Method` does, but only follows classes something builds, so it reports fewer conflicts for code that never runs. When reached code builds a class by a name computed at run time, it follows every class again, as `Method` does, and `missinglinkVerbose` says which classes did that; `ServiceLoader` and `DriverManager` providers are the ones the classpath lists. The verbose report lists the conflicts it left out that `Method` would reach.
 - `Method` labels each conflict by whether your code can reach it: reachable, reflective (only a framework or reflection rule reaches it), latent (never called), guarded (inside a `catch` for that error) or probed (the code checks for the class first).
   The build fails on reachable and reflective ones.
 - `Class` has no call graph: every conflict counts, and only the three kinds sbt-missinglink always reported (missing class, method and field) are shown, in its report layout.

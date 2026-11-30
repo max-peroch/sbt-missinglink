@@ -43,9 +43,12 @@ private[sbtmissinglink] final case class EngineConflict(
 /** What a package filter removed: its kind (an engine name such as IGNORE_SOURCE_PACKAGES) and how many conflicts. */
 private[sbtmissinglink] final case class FilterEffect(kind: String, removed: Int)
 
-/** What the checker said: warnings, what each package filter removed, and every conflict that is left. */
+/** What the checker said: warnings, what each package filter removed, every conflict that is left, and notes that only explain the result (shown in the
+  * verbose report).
+  */
 private[sbtmissinglink] final case class EngineResult(
     warnings: List[String],
     filtered: List[FilterEffect],
-    conflicts: List[EngineConflict]
+    conflicts: List[EngineConflict],
+    notes: List[String] = Nil
 )

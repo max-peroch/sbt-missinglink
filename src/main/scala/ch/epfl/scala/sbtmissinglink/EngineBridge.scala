@@ -33,7 +33,9 @@ private[sbtmissinglink] object EngineBridge {
       conflicts = list(response, "conflicts").map {
         case m: JMap[_, _] => conflict(m.asInstanceOf[JMap[String, AnyRef]])
         case other         => malformed("conflicts", other)
-      }
+      },
+      // An engine from before notes existed does not send them.
+      notes = if (response.containsKey("notes")) list(response, "notes").map(_.toString) else Nil
     )
   }
 
