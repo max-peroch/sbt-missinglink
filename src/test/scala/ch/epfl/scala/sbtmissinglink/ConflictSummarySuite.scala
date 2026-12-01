@@ -58,17 +58,18 @@ class ConflictSummarySuite extends munit.FunSuite {
 
   private val snippet = "    <proj>/missinglinkIgnoreDestinationPackages ++= List("
 
-  test("the packages the missing classes are in are offered to be ignored, in both layouts, with a subpackage merged into its parent") {
+  test("the packages the missing classes are in are offered to be ignored in the verbose report, in both layouts, with a subpackage merged into its parent; the brief one does not") {
     val conflicts = List("com.acme.util.Gone", "com.acme.Other", "org.zed.Gone").map(c => reachable.copy(targetClass = c))
     for (layout <- List(Layout.Classic, Layout.Labelled)) {
-      val lines = ConflictSummary.lines(conflicts, modules, detail = Detail.Brief, layout = layout)
+      assert(!ConflictSummary.lines(conflicts, modules, detail = Detail.Brief, layout = layout).contains(snippet), s"$layout")
+      val lines = ConflictSummary.lines(conflicts, modules, detail = Detail.Verbose, layout = layout)
       val at = lines.indexOf(snippet)
       assertEquals(lines.slice(at, at + 4), List(snippet, """      IgnoredPackage("com.acme"),""", """      IgnoredPackage("org.zed")""", "    )"), s"$layout: $lines")
     }
   }
 
   test("no package is offered for a missing member, a class that is not known") {
-    def offered(cs: List[EngineConflict]): Boolean = ConflictSummary.lines(cs, modules, detail = Detail.Brief, layout = Layout.Labelled).exists(_.startsWith(snippet))
+    def offered(cs: List[EngineConflict]): Boolean = ConflictSummary.lines(cs, modules, detail = Detail.Verbose, layout = Layout.Labelled).exists(_.startsWith(snippet))
     assert(!offered(List(conflict("io.netty:netty-common:4.1", "METHOD_SIGNATURE_NOT_FOUND").copy(targetClass = "com.acme.Thing"))))
     assert(!offered(List(reachable)), "a class that is not known")
     assert(!offered(List(reachable.copy(targetClass = "com.acme.Gone"), reachable)), "one of two that is not known")

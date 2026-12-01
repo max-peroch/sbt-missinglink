@@ -90,7 +90,7 @@ private[sbtmissinglink] object ConflictSummary {
     if (packages.isEmpty) Nil
     else
       List(
-        "Or, if you don't use the features that need these classes, ignore their packages:",
+        "If you don't use the features that need these classes, ignore their packages:",
         "    <proj>/missinglinkIgnoreDestinationPackages ++= List("
       ) ++ packages.init.map(p => s"""      IgnoredPackage("$p"),""") ++ List(s"""      IgnoredPackage("${packages.last}")""", "    )")
   }
@@ -350,7 +350,7 @@ private[sbtmissinglink] object ConflictSummary {
         s"Missinglink summary: conflicts found in ${perModule.size} " +
           s"${if (perModule.size == 1) "dependency" else "dependencies"}."
 
-    header +: (if (detail == Detail.Verbose) verboseLines(conflicts, Layout.Classic) ++ evictionNote(conflicts, modules, evictions) else classicBrief(conflicts, perModule, modules, evictions))
+    header +: (if (detail == Detail.Verbose) verboseLines(conflicts, Layout.Classic) ++ packageIgnoreSnippet(conflicts) ++ evictionNote(conflicts, modules, evictions) else classicBrief(conflicts, perModule, modules, evictions))
   }
 
   private def classicBrief(conflicts: List[EngineConflict], perModule: List[((String, String), Counts)], modules: Map[String, ModuleID], evictions: List[Eviction]): List[String] = {
@@ -358,7 +358,7 @@ private[sbtmissinglink] object ConflictSummary {
       if (perModule.isEmpty) Nil
       else "Exclude the dependencies that reference them:" +: exclusionSnippet(perModule, (_, counts) => classicComment(counts))
 
-    kindLines(conflicts) ++ exclusions ++ packageIgnoreSnippet(conflicts) ++ projectLocalNote(conflicts, modules) ++ evictionNote(conflicts, modules, evictions) :+ verbosePointer
+    kindLines(conflicts) ++ exclusions ++ projectLocalNote(conflicts, modules) ++ evictionNote(conflicts, modules, evictions) :+ verbosePointer
   }
 
   private def projectLocalNote(conflicts: List[EngineConflict], modules: Map[String, ModuleID]): List[String] = {
@@ -382,7 +382,7 @@ private[sbtmissinglink] object ConflictSummary {
   ): List[String] = {
     // The label, what kinds of conflict there are, and what the package filters took out: the count is said by the line that ends the report.
     val removed = if (filtered > 0) List(s" * $filtered more ${if (filtered == 1) "was" else "were"} left out by the package filters") else Nil
-    if (detail == Detail.Verbose) verboseLines(shown, Layout.Labelled) ++ closing ++ List(SummaryLabel) ++ kindLines(shown) ++ removed ++ evictionNote(shown, modules, evictions)
+    if (detail == Detail.Verbose) verboseLines(shown, Layout.Labelled) ++ closing ++ List(SummaryLabel) ++ kindLines(shown) ++ removed ++ packageIgnoreSnippet(shown) ++ evictionNote(shown, modules, evictions)
     else {
       val detail = if (shown.nonEmpty) reachableSection(shown, modules, removed) else Nil
       List(SummaryLabel) ++ detail ++ evictionNote(shown, modules, evictions) ++ List(verbosePointer)
@@ -400,7 +400,6 @@ private[sbtmissinglink] object ConflictSummary {
        else
          "These can fail at run time: align the versions of the dependencies below (see `show <proj>/evicted`), fix the code that calls into them, or ignore them:" +:
            exclusionSnippet(perModule, (_, counts) => classicComment(counts) + (if (counts.others > 0) s", ${counts.others} other" else ""))) ++
-      packageIgnoreSnippet(shown) ++
       projectLocalSites(shown, modules)
   }
 
