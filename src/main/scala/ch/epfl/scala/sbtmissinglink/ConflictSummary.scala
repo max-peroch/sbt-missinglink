@@ -91,8 +91,8 @@ private[sbtmissinglink] object ConflictSummary {
     else
       List(
         "Or, if you don't use the features that need these classes, ignore their packages:",
-        "    <proj>/missinglinkIgnoreDestinationPackages ++= List(" + packages.map(p => s"""IgnoredPackage("$p")""").mkString(", ") + ")"
-      )
+        "    <proj>/missinglinkIgnoreDestinationPackages ++= List("
+      ) ++ packages.init.map(p => s"""      IgnoredPackage("$p"),""") ++ List(s"""      IgnoredPackage("${packages.last}")""", "    )")
   }
 
   private def classicComment(counts: Counts): String = s"${classCount(counts.classes)}, ${memberCount(counts.members)}"

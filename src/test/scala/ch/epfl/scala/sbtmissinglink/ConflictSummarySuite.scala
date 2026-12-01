@@ -62,7 +62,8 @@ class ConflictSummarySuite extends munit.FunSuite {
     val conflicts = List("com.acme.util.Gone", "com.acme.Other", "org.zed.Gone").map(c => reachable.copy(targetClass = c))
     for (layout <- List(Layout.Classic, Layout.Labelled)) {
       val lines = ConflictSummary.lines(conflicts, modules, detail = Detail.Brief, layout = layout)
-      assert(lines.contains(snippet + """IgnoredPackage("com.acme"), IgnoredPackage("org.zed"))"""), s"$layout: $lines")
+      val at = lines.indexOf(snippet)
+      assertEquals(lines.slice(at, at + 4), List(snippet, """      IgnoredPackage("com.acme"),""", """      IgnoredPackage("org.zed")""", "    )"), s"$layout: $lines")
     }
   }
 
