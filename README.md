@@ -111,7 +111,7 @@ Versions that dependency resolution replaced, which may be what broke these (see
   - com.google.guava:guava: 14.0 (wanted by has-problematic-dependency:has-problematic-dependency_2.12) replaced by 18.0
 ```
 
-When the missing classes are in a few packages, the report also offers a `missinglinkIgnoreDestinationPackages` snippet for them (a subpackage is left out when its parent is listed), unless a missing class has no known package or there are more than five.
+When the missing classes are in a few packages, the report also offers a `missinglinkIgnoreDestinationPackages` snippet for them (a subpackage is left out when its parent is listed), unless a missing class has no known package.
 
 Conflicts are either a missing class (`CLASS_NOT_FOUND`), a missing member on a class that *is* present (`METHOD_SIGNATURE_NOT_FOUND`, `FIELD_NOT_FOUND`), or one of the other kinds of link the checker follows. Each conflict is attributed to the JAR whose
 bytecode makes the reference.

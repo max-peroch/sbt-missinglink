@@ -66,14 +66,13 @@ class ConflictSummarySuite extends munit.FunSuite {
     }
   }
 
-  test("no package is offered for a missing member, a class that is not known, or more than five packages") {
+  test("no package is offered for a missing member, a class that is not known") {
     def offered(cs: List[EngineConflict]): Boolean = ConflictSummary.lines(cs, modules, detail = Detail.Brief, layout = Layout.Labelled).exists(_.startsWith(snippet))
     assert(!offered(List(conflict("io.netty:netty-common:4.1", "METHOD_SIGNATURE_NOT_FOUND").copy(targetClass = "com.acme.Thing"))))
     assert(!offered(List(reachable)), "a class that is not known")
     assert(!offered(List(reachable.copy(targetClass = "com.acme.Gone"), reachable)), "one of two that is not known")
     assert(offered(List(reachable.copy(targetClass = "p5.Gone"))))
-    assert(!offered((1 to 6).toList.map(i => reachable.copy(targetClass = s"p$i.Gone"))), "more than five")
-    assert(offered((1 to 5).toList.map(i => reachable.copy(targetClass = s"p$i.Gone"))), "five")
+    assert(offered((1 to 20).toList.map(i => reachable.copy(targetClass = s"p$i.Gone"))), "however many")
   }
 
   test("the verb agrees with the count, in both layouts") {
@@ -127,7 +126,7 @@ class ConflictSummarySuite extends munit.FunSuite {
     for (layout <- List(Layout.Classic, Layout.Labelled)) {
       val lines = ConflictSummary.lines(List(member), modules, detail = Detail.Brief, layout = layout, evictions = List(nettyEviction))
       assert(lines.exists(_.startsWith("Versions that dependency resolution replaced")), s"$layout: $lines")
-      assert(lines.contains("  - io.netty:netty-common: 4.0 (wanted by org.slf4j:jcl-over-slf4j, b:two, c:three, ...) replaced by 4.1"), s"$layout: $lines")
+      assert(lines.contains("  - io.netty:netty-common: 4.0 (wanted by org.slf4j:jcl-over-slf4j, b:two, c:three, d:four) replaced by 4.1"), s"$layout: $lines")
       assert(!lines.exists(_.contains("3.9")), s"a version nobody involved asked for is left out: $lines")
     }
   }

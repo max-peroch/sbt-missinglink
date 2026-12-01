@@ -67,9 +67,6 @@ private[sbtmissinglink] object ConflictSummary {
         List("    )")
     }
 
-  /** The most packages worth offering to ignore: more is a list nobody should paste without reading the report. */
-  private val PackagesOffered = 5
-
   /** The packages the missing classes are in, a subpackage left out when its parent is listed, sorted. None if a missing class has no package the report can
     * name (its class is unknown, or in the default package): a snippet for some of them would look like the answer for all of them.
     */
@@ -90,7 +87,7 @@ private[sbtmissinglink] object ConflictSummary {
   /** The `missinglinkIgnoreDestinationPackages` snippet for the packages the missing classes are in; nothing if there are none, or too many to offer. */
   private def packageIgnoreSnippet(conflicts: List[EngineConflict]): List[String] = {
     val packages = missingPackages(conflicts)
-    if (packages.isEmpty || packages.size > PackagesOffered) Nil
+    if (packages.isEmpty) Nil
     else
       List(
         "Or, if you don't use the features that need these classes, ignore their packages:",
@@ -159,10 +156,8 @@ private[sbtmissinglink] object ConflictSummary {
       val header =
         s"${demoted.size} ${noun(demoted.size)} left latent by MethodRta that class hierarchy analysis reaches (nothing the walk can see builds the class that would reach $pronoun):"
       val sites = demoted.map(c => "  " + c.describe).distinct.sorted
-      List(header) ++ sites.take(DemotedShown) ++ (if (sites.size > DemotedShown) List("  ...") else Nil)
+      header +: sites
     }
-
-  private val DemotedShown = 10
 
   private val verbosePointer =
     "Re-run with 'missinglinkVerbose := true' to see the full per-class breakdown."
@@ -303,8 +298,6 @@ private[sbtmissinglink] object ConflictSummary {
       case Layout.Classic  => classicLines(shown, modules, detail, evictions)
     }
 
-  private val RequestersShown = 3
-
   /** Dependency resolution may be what broke them: the dependency that makes a failing reference asked for a version that was replaced. Only an eviction that
     * can explain a conflict is named, and only the replaced versions that dependency asked for:
     *  - when the module that holds the class is known (a missing member), the replaced module must be that one;
@@ -328,7 +321,7 @@ private[sbtmissinglink] object ConflictSummary {
       "Versions that dependency resolution replaced, which may be what broke these (see `show <proj>/evicted`):" +:
         relevant.map { case (e, pairs) =>
           val wanted = pairs.map(_._2).distinct.sortBy(_.version).map { v =>
-            val who = v.requestedBy.take(RequestersShown).mkString(", ") + (if (v.requestedBy.size > RequestersShown) ", ..." else "")
+            val who = v.requestedBy.mkString(", ")
             s"${v.version} (wanted by $who)"
           }
           s"  - ${e.organization}:${e.name}: ${wanted.mkString("; ")} replaced by ${e.selected}"
@@ -411,8 +404,6 @@ private[sbtmissinglink] object ConflictSummary {
       projectLocalSites(shown, modules)
   }
 
-  private val LocalSitesShown = 5
-
   /** Conflicts in the project's own code that it can reach, with where they are: they cannot be fixed by excluding a dependency. */
   private def projectLocalSites(shown: List[EngineConflict], modules: Map[String, ModuleID]): List[String] = {
     val local = shown.filterNot(c => modules.contains(c.usedBy))
@@ -420,8 +411,7 @@ private[sbtmissinglink] object ConflictSummary {
     else {
       val sites = local.map(callSite).distinct.sorted
       val verb = if (local.size == 1) "originates" else "originate"
-      val more = if (sites.size > LocalSitesShown) List(s"  ... and ${sites.size - LocalSitesShown} more places") else Nil
-      List(s"${local.size} ${noun(local.size)} $verb in your own project, which no exclusion can fix:") ++ sites.take(LocalSitesShown).map("  - " + _) ++ more
+      s"${local.size} ${noun(local.size)} $verb in your own project, which no exclusion can fix:" +: sites.map("  - " + _)
     }
   }
 }
