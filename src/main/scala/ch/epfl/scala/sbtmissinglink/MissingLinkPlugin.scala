@@ -182,7 +182,7 @@ object MissingLinkPlugin extends AutoPlugin {
           missinglinkIgnoreDestinationPackages.value.map(p => (p.name, p.ignoreSubpackages)),
           missinglinkTargetDestinationPackages.value.map(p => (p.name, p.targetSubpackages))
         )
-        val (result, removed) = OptionalDependencies.without(EngineBridge.check(request), entries.collect { case SbtEntry(name, path, Some(_)) => name -> path }.toMap)
+        val WithoutOptional(result, removed) = OptionalDependencies.without(EngineBridge.check(request), entries.collect { case SbtEntry(name, path, Some(_)) => name -> path }.toMap)
         // Only what the report would have shown: a conflict the check found but the project cannot reach is not one the note should count.
         val leftOut = removed.count(c => fails(c, scanDependencies) && (precision != MissinglinkPrecision.Class || c.reportedByMissinglink))
         result.warnings.foreach(w => log.warn(w))
@@ -266,7 +266,7 @@ object MissingLinkPlugin extends AutoPlugin {
     val closing  = if (settings.verbose && settings.optionalLeftOut > 0) List(optionalNote(settings.optionalLeftOut)) else Nil
     if (!labelled) log.error(total)
 
-    ConflictSummary.lines(shown, modules, settings.verbose, layout, evictionData, if (labelled) closing else Nil, removedByFilters).foreach(line => log.error(line))
+    ConflictSummary.lines(shown, modules, if (settings.verbose) ConflictSummary.Detail.Verbose else ConflictSummary.Detail.Brief, layout, evictionData, if (labelled) closing else Nil, removedByFilters).foreach(line => log.error(line))
     if (!labelled) closing.foreach(line => log.error(line))
 
     if (settings.failOnConflicts) throw new MessageOnlyException(s"$filteredTotal $conflictNoun found!")

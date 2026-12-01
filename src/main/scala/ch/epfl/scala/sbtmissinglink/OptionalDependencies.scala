@@ -72,7 +72,7 @@ private[sbtmissinglink] object OptionalDependencies {
    * so what else it refers to that is missing (the optional dependency's own dependencies, which the POM does not list) is left out with it. Also the
    * conflicts it removed.
    */
-  def without(result: EngineResult, jars: Map[String, File]): (EngineResult, List[EngineConflict]) = {
+  def without(result: EngineResult, jars: Map[String, File]): WithoutOptional = {
     val onClasspath = jars.keys.map(_.split(':').toList).collect { case org :: name :: _ => (org, name) }.toSet
     def present(d: OptionalDependency): Boolean = onClasspath.exists { case (org, name) => org == d.groupId && (name == d.artifactId || name.startsWith(d.artifactId + "_")) }
     val declared = jars.map { case (name, jar) => name -> declaredBy(jar).filterNot(present) }
@@ -81,6 +81,9 @@ private[sbtmissinglink] object OptionalDependencies {
     val optionalClasses = result.conflicts.filter(optional).map(c => (c.usedBy, c.fromClass)).toSet
     def covered(c: EngineConflict): Boolean = c.isMissingClass && optionalClasses.contains((c.usedBy, c.fromClass))
     val (left, kept) = result.conflicts.partition(covered)
-    (result.copy(conflicts = kept), left)
+    WithoutOptional(result.copy(conflicts = kept), left)
   }
 }
+
+/** A result with the conflicts on optional classes taken out, and the conflicts that were. */
+private[sbtmissinglink] final case class WithoutOptional(kept: EngineResult, removed: List[EngineConflict])

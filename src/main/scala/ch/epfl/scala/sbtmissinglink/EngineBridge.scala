@@ -17,8 +17,8 @@ private[sbtmissinglink] object EngineBridge {
   def check(request: JMap[String, AnyRef]): EngineResult =
     try decode(reachablelinkage.api.LinkageBridge.check(request))
     catch {
-      case NonFatal(e) if !e.isInstanceOf[MessageOnlyException] =>
-        throw new MessageOnlyException(s"The reachable-linkage engine failed: $e")
+      case e: MessageOnlyException => throw e
+      case NonFatal(e)             => throw new MessageOnlyException(s"The reachable-linkage engine failed: $e")
     }
 
   private def decode(response: JMap[String, AnyRef]): EngineResult = {
@@ -31,7 +31,7 @@ private[sbtmissinglink] object EngineBridge {
         case other                            => malformed("filtered", other)
       },
       conflicts = list(response, "conflicts").map {
-        case m: JMap[_, _] => conflict(m.asInstanceOf[JMap[String, AnyRef]])
+        case m: JMap[_, _] => conflict(m)
         case other         => malformed("conflicts", other)
       },
       // An engine from before notes existed does not send them.
@@ -39,7 +39,7 @@ private[sbtmissinglink] object EngineBridge {
     )
   }
 
-  private def conflict(m: JMap[String, AnyRef]): EngineConflict =
+  private def conflict(m: JMap[_, _]): EngineConflict =
     EngineConflict(
       category = Category.parse(text(m, "category")),
       label = text(m, "label"),
@@ -62,22 +62,22 @@ private[sbtmissinglink] object EngineBridge {
   private def malformed(field: String, found: Any): Nothing =
     throw new MessageOnlyException(s"The reachable-linkage engine returned an unexpected '$field': $found (is the plugin's engine version the one it expects?)")
 
-  private def list(response: JMap[String, AnyRef], key: String): List[AnyRef] = response.get(key) match {
-    case l: JList[_] => l.asScala.toList.asInstanceOf[List[AnyRef]]
+  private def list(response: JMap[_, _], key: String): List[Any] = response.get(key) match {
+    case l: JList[_] => l.asScala.toList
     case other       => malformed(key, other)
   }
 
-  private def text(m: JMap[String, AnyRef], key: String): String = m.get(key) match {
+  private def text(m: JMap[_, _], key: String): String = m.get(key) match {
     case s: String => s
     case other     => malformed(key, other)
   }
 
-  private def number(m: JMap[String, AnyRef], key: String): Int = m.get(key) match {
+  private def number(m: JMap[_, _], key: String): Int = m.get(key) match {
     case n: java.lang.Number => n.intValue
     case other               => malformed(key, other)
   }
 
-  private def flag(m: JMap[String, AnyRef], key: String): Boolean = m.get(key) match {
+  private def flag(m: JMap[_, _], key: String): Boolean = m.get(key) match {
     case b: java.lang.Boolean => b.booleanValue
     case other                => malformed(key, other)
   }

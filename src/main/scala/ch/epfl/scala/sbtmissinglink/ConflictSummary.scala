@@ -20,6 +20,13 @@ private[sbtmissinglink] object ConflictSummary {
     case object Labelled extends Layout
   }
 
+  /** How much of the report to print: the summary, or the full per-class breakdown. */
+  sealed abstract class Detail
+  object Detail {
+    case object Brief   extends Detail
+    case object Verbose extends Detail
+  }
+
   private val UnknownEntry = "<unknown>"
 
   /** A dependency's conflicts, by what they are. */
@@ -50,12 +57,15 @@ private[sbtmissinglink] object ConflictSummary {
 
   /** The `missinglinkExcludedDependencies` snippet, each line saying why with `comment`. */
   private def exclusionSnippet(modules: List[((String, String), Counts)], comment: ((String, String), Counts) => String): List[String] =
-    List("    <proj>/missinglinkExcludedDependencies ++= List(") ++
-      modules.zipWithIndex.map { case (((org, name), counts), index) =>
-        val comma = if (index == modules.size - 1) "" else ","
-        s"""      moduleFilter(organization = "$org", name = "$name")$comma  // ${comment((org, name), counts)}"""
-      } ++
-      List("    )")
+    {
+      val last = modules.size - 1
+      List("    <proj>/missinglinkExcludedDependencies ++= List(") ++
+        modules.iterator.zipWithIndex.map { case (((org, name), counts), index) =>
+          val comma = if (index == last) "" else ","
+          s"""      moduleFilter(organization = "$org", name = "$name")$comma  // ${comment((org, name), counts)}"""
+        }.toList ++
+        List("    )")
+    }
 
   /** The most packages worth offering to ignore: more is a list nobody should paste without reading the report. */
   private val PackagesOffered = 5
@@ -119,7 +129,7 @@ private[sbtmissinglink] object ConflictSummary {
     def from(i: Int, acc: List[String]): List[String] =
       if (i >= end) acc.reverse
       else {
-        val dimensions = descriptor.drop(i).takeWhile(_ == '[').length
+        val dimensions = descriptor.indexWhere(_ != '[', i) - i
         val start = i + dimensions
         val (base, next) = descriptor.charAt(start) match {
           case 'L' =>
@@ -157,7 +167,6 @@ private[sbtmissinglink] object ConflictSummary {
   private val verbosePointer =
     "Re-run with 'missinglinkVerbose := true' to see the full per-class breakdown."
 
-  /** The full per-class breakdown of `conflicts`: who references what, from which methods. */
   /** How the application reaches the conflicts that fail: the shortest of their routes, the methods from the application to the one holding the reference. A
     * call that could land in several methods is marked, and what follows it is indented one level, so that the route reads as a choice made there.
     */
@@ -166,22 +175,29 @@ private[sbtmissinglink] object ConflictSummary {
 
   private val Choice = "  (any implementation)"
 
+  private def isChoice(step: String): Boolean = step.contains(Choice)
+
+  /** The step without the note that says it is a choice. */
+  private def withoutChoice(step: String): String = step.indexOf(Choice) match {
+    case -1 => step
+    case at => step.substring(0, at)
+  }
+
   /** The steps, each indented by the choices before it: a step that is a choice (see `RouteStep.alternatives`) is at its own level, and the steps after it go
     * one deeper.
     */
   private[sbtmissinglink] def nested(route: List[String]): List[String] =
     route
       .foldLeft((List.empty[String], 0)) { case ((acc, depth), step) =>
-        ((" " * (8 + 2 * depth) + step) :: acc, if (step.contains(Choice)) depth + 1 else depth)
+        ((" " * (8 + 2 * depth) + step) :: acc, if (isChoice(step)) depth + 1 else depth)
       }
       ._1
       .reverse
 
   /** A step split into its package, its class and method (the last two segments), and the note after it that says it is a choice. */
   private def parts(step: String): (List[String], List[String], String) = {
-    val at      = step.indexOf(Choice)
-    val named   = if (at < 0) step else step.substring(0, at)
-    val suffix  = if (at < 0) "" else step.substring(at)
+    val named   = withoutChoice(step)
+    val suffix  = step.substring(named.length)
     val segment = named.split('.').toList
     (segment.dropRight(2), segment.takeRight(2), suffix)
   }
@@ -199,11 +215,11 @@ private[sbtmissinglink] object ConflictSummary {
     * apart. A route with no such package has each step's package cut down but for its last two segments. The report has the full class on the line above.
     */
   private[sbtmissinglink] def shortened(route: List[String]): List[String] = {
-    val packages = route.map(step => parts(step)._1)
+    val split    = route.map(parts)
+    val packages = split.map(_._1)
     val shared   = if (packages.size < 2) Nil else packages.reduce(commonPrefix(_, _))
     if (shared.length >= SharedSegmentsNeeded)
-      route.map { step =>
-        val (pkg, name, suffix) = parts(step)
+      split.map { case (pkg, name, suffix) =>
         (shared.map(_.take(1)) ::: pkg.drop(shared.length) ::: name).mkString(".") + suffix
       }
     else route.map(abbreviated)
@@ -225,12 +241,8 @@ private[sbtmissinglink] object ConflictSummary {
     * the same step twice: one line, the one that says it is a choice when either does.
     */
   private[sbtmissinglink] def withoutRepeats(route: List[String]): List[String] = {
-    def name(step: String): String = step.indexOf(Choice) match {
-      case -1 => step
-      case at => step.substring(0, at)
-    }
     route.foldLeft(List.empty[String]) {
-      case (last :: before, step) if name(last) == name(step) => (if (step.contains(Choice)) step else last) :: before
+      case (last :: before, step) if withoutChoice(last) == withoutChoice(step) => (if (isChoice(step)) step else last) :: before
       case (acc, step)                                        => step :: acc
     }.reverse
   }
@@ -280,15 +292,15 @@ private[sbtmissinglink] object ConflictSummary {
   def lines(
       shown: List[EngineConflict],
       modules: Map[String, ModuleID],
-      verbose: Boolean,
+      detail: Detail,
       layout: Layout,
       evictions: List[Eviction] = Nil,
       closing: List[String] = Nil,
       filtered: Int = 0
   ): List[String] =
     layout match {
-      case Layout.Labelled => labelledLines(shown, modules, verbose, evictions, closing, filtered)
-      case Layout.Classic  => classicLines(shown, modules, verbose, evictions)
+      case Layout.Labelled => labelledLines(shown, modules, detail, evictions, closing, filtered)
+      case Layout.Classic  => classicLines(shown, modules, detail, evictions)
     }
 
   private val RequestersShown = 3
@@ -337,7 +349,7 @@ private[sbtmissinglink] object ConflictSummary {
 
   // ---- sbt-missinglink's own layout ----
 
-  private def classicLines(conflicts: List[EngineConflict], modules: Map[String, ModuleID], verbose: Boolean, evictions: List[Eviction]): List[String] = {
+  private def classicLines(conflicts: List[EngineConflict], modules: Map[String, ModuleID], detail: Detail, evictions: List[Eviction]): List[String] = {
     val perModule = byModule(conflicts, modules)
     val header =
       if (perModule.isEmpty) "Missinglink summary: conflicts found."
@@ -345,7 +357,7 @@ private[sbtmissinglink] object ConflictSummary {
         s"Missinglink summary: conflicts found in ${perModule.size} " +
           s"${if (perModule.size == 1) "dependency" else "dependencies"}."
 
-    header +: (if (verbose) verboseLines(conflicts, Layout.Classic) ++ evictionNote(conflicts, modules, evictions) else classicBrief(conflicts, perModule, modules, evictions))
+    header +: (if (detail == Detail.Verbose) verboseLines(conflicts, Layout.Classic) ++ evictionNote(conflicts, modules, evictions) else classicBrief(conflicts, perModule, modules, evictions))
   }
 
   private def classicBrief(conflicts: List[EngineConflict], perModule: List[((String, String), Counts)], modules: Map[String, ModuleID], evictions: List[Eviction]): List[String] = {
@@ -370,14 +382,14 @@ private[sbtmissinglink] object ConflictSummary {
   private def labelledLines(
       shown: List[EngineConflict],
       modules: Map[String, ModuleID],
-      verbose: Boolean,
+      detail: Detail,
       evictions: List[Eviction],
       closing: List[String],
       filtered: Int
   ): List[String] = {
     // The label, what kinds of conflict there are, and what the package filters took out: the count is said by the line that ends the report.
     val removed = if (filtered > 0) List(s" * $filtered more ${if (filtered == 1) "was" else "were"} left out by the package filters") else Nil
-    if (verbose) verboseLines(shown, Layout.Labelled) ++ closing ++ List(SummaryLabel) ++ kindLines(shown) ++ removed ++ evictionNote(shown, modules, evictions)
+    if (detail == Detail.Verbose) verboseLines(shown, Layout.Labelled) ++ closing ++ List(SummaryLabel) ++ kindLines(shown) ++ removed ++ evictionNote(shown, modules, evictions)
     else {
       val detail = if (shown.nonEmpty) reachableSection(shown, modules, removed) else Nil
       List(SummaryLabel) ++ detail ++ evictionNote(shown, modules, evictions) ++ List(verbosePointer)
@@ -399,6 +411,8 @@ private[sbtmissinglink] object ConflictSummary {
       projectLocalSites(shown, modules)
   }
 
+  private val LocalSitesShown = 5
+
   /** Conflicts in the project's own code that it can reach, with where they are: they cannot be fixed by excluding a dependency. */
   private def projectLocalSites(shown: List[EngineConflict], modules: Map[String, ModuleID]): List[String] = {
     val local = shown.filterNot(c => modules.contains(c.usedBy))
@@ -406,8 +420,8 @@ private[sbtmissinglink] object ConflictSummary {
     else {
       val sites = local.map(callSite).distinct.sorted
       val verb = if (local.size == 1) "originates" else "originate"
-      val more = if (sites.size > 5) List(s"  ... and ${sites.size - 5} more places") else Nil
-      List(s"${local.size} ${noun(local.size)} $verb in your own project, which no exclusion can fix:") ++ sites.take(5).map("  - " + _) ++ more
+      val more = if (sites.size > LocalSitesShown) List(s"  ... and ${sites.size - LocalSitesShown} more places") else Nil
+      List(s"${local.size} ${noun(local.size)} $verb in your own project, which no exclusion can fix:") ++ sites.take(LocalSitesShown).map("  - " + _) ++ more
     }
   }
 }
